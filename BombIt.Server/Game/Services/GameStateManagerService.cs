@@ -9,6 +9,7 @@ using BombIt.Server.Game.Events;
 using BombIt.Server.Game.MapFactories;
 using BombIt.Server.Game.MapFactories.Products;
 using BombIt.Server.Game.Events.Logging;
+using BombIt.Server.Game.BombPlacement;
 
 namespace BombIt.Server.Game.Services;
 
@@ -58,6 +59,10 @@ public class GameStateManagerService
     private readonly List<Explosion> _explosions = new();
     private readonly List<PowerUp> _powerUps = new();
     private readonly PowerUpCreator _powerUpCreator = new PowerUpFactory();
+    private readonly BombPlacementHandler _bombPlacementHandler = new GamePhaseHandler(
+        new AlivePlayerHandler(
+            new BombLimitHandler(
+                new FreeCellHandler())));
     private readonly Random _random = new();
 
     private const double MoveSpeed = 3.0;
@@ -302,26 +307,22 @@ public class GameStateManagerService
     {
         foreach (var (connectionId, player) in _players)
         {
-            if (!player.IsAlive) continue;
-
             var input = _pendingInputs.GetValueOrDefault(connectionId, new PlayerInputCommand());
 
             // 1. Place Bomb (respects MaxBombs)
             if (input.PlaceBomb)
             {
-                int cellX = (int)Math.Floor(player.X);
-                int cellY = (int)Math.Floor(player.Y);
-
-                bool cellHasBomb = _bombs.Any(b => (int)Math.Floor(b.X) == cellX && (int)Math.Floor(b.Y) == cellY);
-                bool underLimit = player.ActiveBombCount(_bombs) < player.MaxBombs;
-
-                if (!cellHasBomb && underLimit)
+                var request = new BombPlacementRequest(CurrentPhase, player, _bombs);
+                if (_bombPlacementHandler.Handle(request))
                 {
-                    _bombs.Add(new Bomb(connectionId, cellX + 0.5, cellY + 0.5, 60, player.BombRadius));
+                    _bombs.Add(new Bomb(connectionId, request.CellX + 0.5,
+                        request.CellY + 0.5, 60, player.BombRadius));
                 }
 
                 input.PlaceBomb = false;
             }
+
+            if (!player.IsAlive) continue;
 
             // 2. Movement (respects SpeedMultiplier)
             var distance = MoveSpeed * player.SpeedMultiplier * TickInterval;
