@@ -3,6 +3,7 @@ using BombIt.Shared.Commands;
 using BombIt.Shared.DTOs;
 using BombIt.Server.Game.MapFactories;
 using BombIt.Server.Game.MapFactories.Products;
+using BombIt.Server.Game.Interpreter;
 
 namespace BombIt.Server.Game.Facade;
 
@@ -14,6 +15,7 @@ public class GameFacade
     private readonly GameStateManagerService _state;
     private readonly ConnectionManager _connections;
     private readonly GameStateSnapshotBuilder _snapshotBuilder;
+    private readonly CommandParser _commandParser = new(); // Interpreter Pattern
 
     public GameFacade()
     {
@@ -88,6 +90,27 @@ public class GameFacade
         {
             var factory = new CustomMapFactory(MapFactoryRegistry.Default, customTheme);
             _state.StartGame(connectionId, rounds, timeSeconds, "Custom", factory);
+        }
+    }
+
+    // Interpreter Pattern - konsoles komandu vykdymas
+    public IReadOnlyList<string> ExecuteConsoleCommand(string input)
+    {
+        ICommandExpression expression;
+        try
+        {
+            expression = _commandParser.Parse(input);
+        }
+        catch (FormatException ex)
+        {
+            return new[] { $"Klaida: {ex.Message}" };
+        }
+
+        lock (_sync)
+        {
+            var context = new CommandContext(_state);
+            expression.Interpret(context);
+            return context.Output;
         }
     }
 }

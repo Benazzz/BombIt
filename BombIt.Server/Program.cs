@@ -20,6 +20,7 @@ builder.Services.AddCors(options =>
 
 builder.Services.AddSingleton<GameFacade>(); // Facade Pattern
 builder.Services.AddHostedService<GameLoopService>();
+builder.Services.AddHostedService<ConsoleCommandService>(); // Interpreter Pattern
 
 var app = builder.Build();
 

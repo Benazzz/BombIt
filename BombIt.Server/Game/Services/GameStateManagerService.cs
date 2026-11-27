@@ -268,6 +268,38 @@ public class GameStateManagerService
         CountdownTicks = RoundEndDisplayTicks;
     }
 
+    // Interpreter Pattern - konsolės komandoms
+    public bool KillPlayer(string name)
+    {
+        if (CurrentPhase != GamePhase.Playing) return false;
+
+        var player = _players.Values.FirstOrDefault(p =>
+            p.IsAlive && string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (player is null) return false;
+
+        player.IsAlive = false;
+        _events.Notify(new PlayerDiedEvent(player)); // Observer Pattern
+        return true;
+    }
+
+    // Interpreter Pattern - konsolės komandoms
+    public bool SetRoundTimeLeft(int seconds)
+    {
+        if (CurrentPhase != GamePhase.Playing || seconds < 1) return false;
+
+        RoundTimeLeftTicks = seconds * 30;
+        return true;
+    }
+
+    // Interpreter Pattern - konsolės komandoms
+    public bool ForceEndRound()
+    {
+        if (CurrentPhase != GamePhase.Playing) return false;
+
+        EndRound(null);
+        return true;
+    }
+
     private void AdvanceMatch()
     {
         var players = GetMatchPlayers();
