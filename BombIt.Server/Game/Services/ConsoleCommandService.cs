@@ -14,8 +14,7 @@ public class ConsoleCommandService : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        Console.WriteLine("Konsoles komandos: players | kill <vardas> | time <sekundes> | endround  (kelias atskirti ;)");
-
+        Console.WriteLine("Konsoles komandos: players | kill <vardas> | time <sekundes> | endround | save | restore  (kelias atskirti ;)");
         while (!stoppingToken.IsCancellationRequested)
         {
             // Console.ReadLine() blokuoja, todel laukiame jo atskirai nuo serverio sustabdymo

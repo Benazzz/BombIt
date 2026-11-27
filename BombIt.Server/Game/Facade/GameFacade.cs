@@ -4,6 +4,7 @@ using BombIt.Shared.DTOs;
 using BombIt.Server.Game.MapFactories;
 using BombIt.Server.Game.MapFactories.Products;
 using BombIt.Server.Game.Interpreter;
+using BombIt.Server.Game.Memento;
 
 namespace BombIt.Server.Game.Facade;
 
@@ -16,6 +17,7 @@ public class GameFacade
     private readonly ConnectionManager _connections;
     private readonly GameStateSnapshotBuilder _snapshotBuilder;
     private readonly CommandParser _commandParser = new(); // Interpreter Pattern
+    private readonly GameSnapshotCaretaker _snapshots = new(); // Memento Pattern
 
     public GameFacade()
     {
@@ -108,7 +110,7 @@ public class GameFacade
 
         lock (_sync)
         {
-            var context = new CommandContext(_state);
+            var context = new CommandContext(_state, _snapshots);
             expression.Interpret(context);
             return context.Output;
         }

@@ -45,7 +45,13 @@ public class CommandParser
                 if (!int.TryParse(tokens[1], out var seconds))
                     throw new FormatException($"'{tokens[1]}' nera skaicius");
                 return new TimeExpression(seconds);
+            case "save":
+                ExpectArgs(tokens, 0);
+                return new SaveExpression();
 
+            case "restore":
+                ExpectArgs(tokens, 0);
+                return new RestoreExpression();
             default:
                 throw new FormatException($"Nezinoma komanda '{tokens[0]}'");
         }

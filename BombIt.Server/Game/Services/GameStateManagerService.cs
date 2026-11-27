@@ -10,6 +10,7 @@ using BombIt.Server.Game.MapFactories;
 using BombIt.Server.Game.MapFactories.Products;
 using BombIt.Server.Game.Events.Logging;
 using BombIt.Server.Game.BombPlacement;
+using BombIt.Server.Game.Memento;
 
 namespace BombIt.Server.Game.Services;
 
@@ -49,6 +50,7 @@ public class GameStateManagerService
     public string Announcement => _announcer.CurrentMessage;
     private int _roundTimeSeconds = 220;
     private int _playersAtRoundStart = 0;
+    private int _roundId; // Memento Pattern 
     private readonly HashSet<string> _matchPlayerIds = new();
     private readonly HashSet<string> _roundPlayerIds = new();
 
@@ -136,6 +138,7 @@ public class GameStateManagerService
     private void StartNextRound(List<Player> participants)
     {
         CurrentRound++;
+        _roundId++;
         CurrentPhase = GamePhase.Countdown;
         CountdownTicks = CountdownDurationTicks;
         RoundTimeLeftTicks = _roundTimeSeconds * 30;
@@ -298,6 +301,81 @@ public class GameStateManagerService
 
         EndRound(null);
         return true;
+    }
+
+    // Memento Pattern - Originator: issaugo raundo busena
+    public IGameMemento? CreateMemento()
+    {
+        if (CurrentPhase != GamePhase.Playing) return null;
+
+        return new GameStateMemento(
+            _roundId,
+            RoundTimeLeftTicks,
+            _map.Clone(), // Prototype Pattern - gili zemelapio kopija
+            _players.Values.Select(p => new GameStateMemento.PlayerSnapshot(
+                p.ConnectionId, p.X, p.Y, p.IsAlive,
+                p.MaxBombs, p.BombRadius, p.SpeedMultiplier, p.InvulnerabilityTicks)).ToList(),
+            _bombs.Select(b => new Bomb(b.OwnerId, b.X, b.Y, b.RemainingTicks, b.Radius)).ToList(),
+            _powerUps.ToList());
+    }
+
+    // Memento Pattern - Originator: atstato raundo busena
+    public bool RestoreMemento(IGameMemento memento)
+    {
+        if (memento is not GameStateMemento saved) return false;
+        if (CurrentPhase != GamePhase.Playing || saved.RoundId != _roundId) return false;
+
+        RoundTimeLeftTicks = saved.RoundTimeLeftTicks;
+        _map = saved.Map.Clone();
+        MapVersion++; // klientai is naujo parsisiuncia zemelapi
+
+        foreach (var s in saved.Players)
+        {
+            if (!_players.TryGetValue(s.ConnectionId, out var p)) continue; // atsijunges zaidejas
+
+            p.X = s.X;
+            p.Y = s.Y;
+            p.IsAlive = s.IsAlive;
+            p.MaxBombs = s.MaxBombs;
+            p.BombRadius = s.BombRadius;
+            p.SpeedMultiplier = s.SpeedMultiplier;
+            p.InvulnerabilityTicks = s.InvulnerabilityTicks;
+        }
+
+        _bombs.Clear();
+        _bombs.AddRange(saved.Bombs.Select(b => new Bomb(b.OwnerId, b.X, b.Y, b.RemainingTicks, b.Radius)));
+        _powerUps.Clear();
+        _powerUps.AddRange(saved.PowerUps);
+        _explosions.Clear();
+        _pendingInputs.Clear();
+        return true;
+    }
+
+    // Memento Pattern - Memento
+    // private nested klase: jos duomenis mato tik GameStateManagerService
+    private sealed class GameStateMemento : IGameMemento
+    {
+        public int RoundId { get; }
+        public int RoundTimeLeftTicks { get; }
+        public Map Map { get; }
+        public List<PlayerSnapshot> Players { get; }
+        public List<Bomb> Bombs { get; }
+        public List<PowerUp> PowerUps { get; }
+
+        public GameStateMemento(int roundId, int roundTimeLeftTicks, Map map,
+            List<PlayerSnapshot> players, List<Bomb> bombs, List<PowerUp> powerUps)
+        {
+            RoundId = roundId;
+            RoundTimeLeftTicks = roundTimeLeftTicks;
+            Map = map;
+            Players = players;
+            Bombs = bombs;
+            PowerUps = powerUps;
+        }
+
+        public sealed record PlayerSnapshot(
+            string ConnectionId, double X, double Y, bool IsAlive,
+            int MaxBombs, int BombRadius, double SpeedMultiplier, int InvulnerabilityTicks);
     }
 
     private void AdvanceMatch()
