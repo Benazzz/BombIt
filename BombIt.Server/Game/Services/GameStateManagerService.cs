@@ -11,6 +11,7 @@ using BombIt.Server.Game.MapFactories.Products;
 using BombIt.Server.Game.Events.Logging;
 using BombIt.Server.Game.BombPlacement;
 using BombIt.Server.Game.Memento;
+using BombIt.Server.Game.States;
 
 namespace BombIt.Server.Game.Services;
 
@@ -38,7 +39,7 @@ public class GameStateManagerService
         _events.Attach(_announcer);
     }
 
-    public GamePhase CurrentPhase { get; private set; } = GamePhase.Lobby;
+    public GamePhase CurrentPhase => _state.Phase; // State Pattern
     public string HostConnectionId { get; set; } = string.Empty;
     public int CountdownTicks { get; private set; } = 0;
     public int RoundTimeLeftTicks { get; private set; } = 0;
@@ -51,6 +52,7 @@ public class GameStateManagerService
     private int _roundTimeSeconds = 220;
     private int _playersAtRoundStart = 0;
     private int _roundId; // Memento Pattern 
+    private GameState _state = new LobbyState(); // State Pattern
     private readonly HashSet<string> _matchPlayerIds = new();
     private readonly HashSet<string> _roundPlayerIds = new();
 
@@ -78,7 +80,7 @@ public class GameStateManagerService
     {
         var player = new Player(connectionId, $"Player-{connectionId[..4]}", 0, 0);
 
-        if (CurrentPhase != GamePhase.Lobby)
+        if (_state.JoinsAsSpectator)
         {
             player.IsAlive = false;
         }
@@ -103,14 +105,15 @@ public class GameStateManagerService
             HostConnectionId = _players.Keys.FirstOrDefault() ?? string.Empty;
             if (string.IsNullOrEmpty(HostConnectionId))
             {
-                CurrentPhase = GamePhase.Lobby;
+                if (_state is not LobbyState)
+                    TransitionTo(new LobbyState()); // State Pattern
             }
         }
     }
 
     public void SetInput(string connectionId, PlayerInputCommand command)
     {
-        if (CurrentPhase == GamePhase.Playing)
+        if (_state.IsRoundActive) // State Pattern
         {
             _pendingInputs[connectionId] = command;
         }
@@ -118,7 +121,7 @@ public class GameStateManagerService
 
     public void StartGame(string connectionId, int rounds, int timeSeconds, string mapChoice = "Random", IMapFactory? customFactory = null)
     {
-        if (CurrentPhase != GamePhase.Lobby || connectionId != HostConnectionId)
+        if (!_state.CanStartMatch || connectionId != HostConnectionId)
             return;
 
         _fixedMapFactory = customFactory ?? MapFactoryRegistry.FindByName(mapChoice); // Abstract Factory
@@ -139,7 +142,7 @@ public class GameStateManagerService
     {
         CurrentRound++;
         _roundId++;
-        CurrentPhase = GamePhase.Countdown;
+        TransitionTo(new CountdownState());
         CountdownTicks = CountdownDurationTicks;
         RoundTimeLeftTicks = _roundTimeSeconds * 30;
 
@@ -201,45 +204,7 @@ public class GameStateManagerService
 
     public void Tick()
     {
-        if (CurrentPhase == GamePhase.Countdown)
-        {
-            CountdownTicks--;
-            if (CountdownTicks <= 0)
-            {
-                CurrentPhase = GamePhase.Playing;
-            }
-        }
-        else if (CurrentPhase == GamePhase.RoundEnd)
-        {
-            CountdownTicks--;
-            if (CountdownTicks <= 0)
-            {
-                AdvanceMatch();
-            }
-        }
-        else if (CurrentPhase == GamePhase.MatchEnd)
-        {
-            CountdownTicks--;
-            if (CountdownTicks <= 0)
-            {
-                CurrentPhase = GamePhase.Lobby;
-            }
-        }
-        else if (CurrentPhase == GamePhase.Playing)
-        {
-            if (RoundTimeLeftTicks > 0)
-            {
-                RoundTimeLeftTicks--;
-            }
-
-            ProcessInvulnerabilityTimers();
-            ProcessInputsAndMovement();
-            ProcessPowerUpPickup();
-            ProcessBombTimers();
-            ProcessExplosionTimers();
-
-            CheckRoundEnd();
-        }
+        _state.Tick(this); // State Pattern 
     }
 
     private void CheckRoundEnd()
@@ -267,14 +232,41 @@ public class GameStateManagerService
     private void EndRound(Player? winner)
     {
         _events.Notify(new RoundEndedEvent(CurrentRound, winner)); // Observer Pattern
-        CurrentPhase = GamePhase.RoundEnd;
+        TransitionTo(new RoundEndState()); // State Pattern
         CountdownTicks = RoundEndDisplayTicks;
     }
 
+    // State Pattern 
+    internal void TransitionTo(GameState next)
+    {
+        Console.WriteLine($"[State] {_state.Phase} -> {next.Phase}");
+        _state = next;
+    }
+
+    // State Pattern 
+    internal bool CountdownFinished()
+    {
+        CountdownTicks--;
+        return CountdownTicks <= 0;
+    }
+
+    internal void RunRoundTick()
+    {
+        if (RoundTimeLeftTicks > 0)
+            RoundTimeLeftTicks--;
+
+        ProcessInvulnerabilityTimers();
+        ProcessInputsAndMovement();
+        ProcessPowerUpPickup();
+        ProcessBombTimers();
+        ProcessExplosionTimers();
+
+        CheckRoundEnd();
+    }
     // Interpreter Pattern - konsolės komandoms
     public bool KillPlayer(string name)
     {
-        if (CurrentPhase != GamePhase.Playing) return false;
+        if (!_state.IsRoundActive) return false;
 
         var player = _players.Values.FirstOrDefault(p =>
             p.IsAlive && string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
@@ -288,7 +280,7 @@ public class GameStateManagerService
     // Interpreter Pattern - konsolės komandoms
     public bool SetRoundTimeLeft(int seconds)
     {
-        if (CurrentPhase != GamePhase.Playing || seconds < 1) return false;
+        if (!_state.IsRoundActive || seconds < 1) return false;
 
         RoundTimeLeftTicks = seconds * 30;
         return true;
@@ -297,7 +289,7 @@ public class GameStateManagerService
     // Interpreter Pattern - konsolės komandoms
     public bool ForceEndRound()
     {
-        if (CurrentPhase != GamePhase.Playing) return false;
+        if (!_state.IsRoundActive) return false;
 
         EndRound(null);
         return true;
@@ -306,7 +298,7 @@ public class GameStateManagerService
     // Memento Pattern - Originator: issaugo raundo busena
     public IGameMemento? CreateMemento()
     {
-        if (CurrentPhase != GamePhase.Playing) return null;
+        if (!_state.IsRoundActive) return null;
 
         return new GameStateMemento(
             _roundId,
@@ -323,7 +315,7 @@ public class GameStateManagerService
     public bool RestoreMemento(IGameMemento memento)
     {
         if (memento is not GameStateMemento saved) return false;
-        if (CurrentPhase != GamePhase.Playing || saved.RoundId != _roundId) return false;
+        if (!_state.IsRoundActive || saved.RoundId != _roundId) return false;
 
         RoundTimeLeftTicks = saved.RoundTimeLeftTicks;
         _map = saved.Map.Clone();
@@ -378,7 +370,7 @@ public class GameStateManagerService
             int MaxBombs, int BombRadius, double SpeedMultiplier, int InvulnerabilityTicks);
     }
 
-    private void AdvanceMatch()
+    internal void AdvanceMatch()
     {
         var players = GetMatchPlayers();
 
@@ -397,7 +389,7 @@ public class GameStateManagerService
         }
 
         _events.Notify(new MatchEndedEvent(leaders.FirstOrDefault())); // Observer Pattern
-        CurrentPhase = GamePhase.MatchEnd;
+        TransitionTo(new MatchEndState()); // State Pattern
         CountdownTicks = MatchEndDisplayTicks;
     }
 
