@@ -1,10 +1,11 @@
 using BombIt.Shared.Enums;
 using BombIt.Shared.DTOs;
 using BombIt.Server.Game.PowerUps.Strategies;
+using BombIt.Server.Game.Visitors;
 
 namespace BombIt.Server.Game.Models;
 
-// Iterator Pattern - arenos objektas (IGameEntity)
+// Iterator + Visitor Pattern - arenos objektas (IGameEntity, IArenaElement)
 public abstract class PowerUp : IGameEntity
 {
     private IPowerUpStrategy _strategy;
@@ -28,6 +29,9 @@ public abstract class PowerUp : IGameEntity
     public void Tick() => AgeTicks++;
 
     public void WriteToSnapshot(GameStateDto snapshot) => snapshot.PowerUps.Add(ToDto());
+
+    // Visitor Pattern - double dispatch (this = PowerUp)
+    public void Accept(IArenaVisitor visitor) => visitor.Visit(this);
 
     public void Apply(Player player)
     {

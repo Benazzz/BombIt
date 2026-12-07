@@ -1,8 +1,9 @@
+using BombIt.Server.Game.Visitors;
 using BombIt.Shared.DTOs;
 
 namespace BombIt.Server.Game.Models;
 
-// Iterator Pattern - arenos objektas (IGameEntity)
+// Iterator + Visitor Pattern - arenos objektas (IGameEntity, IArenaElement)
 public class Explosion : IGameEntity
 {
     public double X { get; set; }
@@ -22,6 +23,9 @@ public class Explosion : IGameEntity
     public void Tick() => RemainingTicks--;
 
     public void WriteToSnapshot(GameStateDto snapshot) => snapshot.Explosions.Add(ToDto());
+
+    // Visitor Pattern - double dispatch (this = Explosion)
+    public void Accept(IArenaVisitor visitor) => visitor.Visit(this);
 
     public ExplosionStateDto ToDto()
     {

@@ -1,10 +1,12 @@
 using BombIt.Server.Game.Iterators;
+using BombIt.Server.Game.Visitors;
 using BombIt.Shared.DTOs;
 using BombIt.Shared.Enums;
 
 namespace BombIt.Server.Game.Models;
 
-public class Player
+// Visitor Pattern - ConcreteElement (IArenaElement)
+public class Player : IArenaElement
 {
     public string ConnectionId { get; }
     public string Name { get; }
@@ -47,6 +49,9 @@ public class Player
         }
         return count;
     }
+
+    // Visitor Pattern - double dispatch (this = Player)
+    public void Accept(IArenaVisitor visitor) => visitor.Visit(this);
 
     public PlayerStateDto ToDto()
     {

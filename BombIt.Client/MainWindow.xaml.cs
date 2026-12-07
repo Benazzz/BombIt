@@ -239,9 +239,11 @@ public partial class MainWindow : Window
 
     private void UpdateMatchInfo(GameStateDto state)
     {
-        RoundText.Text = state.IsTieBreak
-            ? "TIE-BREAK"
-            : $"Round {state.CurrentRound}/{state.TotalRounds}";
+        RoundText.Text = state.IsSuddenDeath
+            ? "SUDDEN DEATH!"
+            : state.IsTieBreak
+                ? "TIE-BREAK"
+                : $"Round {state.CurrentRound}/{state.TotalRounds}";
         ScoresText.Text = BuildScoresText(state);
     }
 

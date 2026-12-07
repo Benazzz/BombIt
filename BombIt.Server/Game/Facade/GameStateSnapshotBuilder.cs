@@ -33,6 +33,7 @@ public class GameStateSnapshotBuilder
             CurrentRound = _state.CurrentRound,
             TotalRounds = _state.TotalRounds,
             IsTieBreak = _state.IsTieBreak,
+            IsSuddenDeath = _state.IsSuddenDeath,
             Announcement = _state.Announcement
         };
 

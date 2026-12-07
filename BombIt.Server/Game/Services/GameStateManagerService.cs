@@ -13,6 +13,7 @@ using BombIt.Server.Game.BombPlacement;
 using BombIt.Server.Game.Iterators;
 using BombIt.Server.Game.Memento;
 using BombIt.Server.Game.States;
+using BombIt.Server.Game.Visitors;
 
 namespace BombIt.Server.Game.Services;
 
@@ -52,6 +53,7 @@ public class GameStateManagerService
     public int TotalRounds { get; private set; } = 3;
     public int CurrentRound { get; private set; } = 0;
     public bool IsTieBreak { get; private set; } = false;
+    public bool IsSuddenDeath { get; private set; } = false; // Visitor Pattern - Sudden Death pratęsimas
     public string Announcement => _announcer.CurrentMessage;
     private int _roundTimeSeconds = 220;
     private int _playersAtRoundStart = 0;
@@ -83,6 +85,7 @@ public class GameStateManagerService
     private const int CountdownDurationTicks = 90;
     private const int RoundEndDisplayTicks = 90;
     private const int MatchEndDisplayTicks = 150;
+    private const int SuddenDeathDurationTicks = 30 * 30; // 30 s Sudden Death pratęsimas pasibaigus pagrindiniam laikui
 
     public Player AddPlayer(string connectionId)
     {
@@ -153,6 +156,7 @@ public class GameStateManagerService
         TransitionTo(new CountdownState());
         CountdownTicks = CountdownDurationTicks;
         RoundTimeLeftTicks = _roundTimeSeconds * 30;
+        IsSuddenDeath = false;
 
         _mapFactory = _fixedMapFactory ?? MapFactoryRegistry.All[_random.Next(MapFactoryRegistry.All.Count)];
         _map = _mapFactory.CreateMap();
@@ -234,7 +238,15 @@ public class GameStateManagerService
 
         if (RoundTimeLeftTicks <= 0)
         {
-            // TODO: Sudden Death. Kol kas – lygiosios.
+            // Visitor Pattern - pasibaigus laikui ir likus >=2 gyviems zaidejams prasideda 30 s Sudden Death
+            if (!IsSuddenDeath && alive.Count >= 2)
+            {
+                IsSuddenDeath = true;
+                RoundTimeLeftTicks = SuddenDeathDurationTicks;
+                ApplyArenaVisitor(new SuddenDeathVisitor(_powerUps));
+                return;
+            }
+
             EndRound(null);
         }
     }
@@ -279,6 +291,29 @@ public class GameStateManagerService
         ProcessExplosions();
 
         CheckRoundEnd();
+    }
+
+    // Iterator + Visitor Pattern - apeina visus arenos elementus ir perduoda lankytoja
+    private void ApplyArenaVisitor(IArenaVisitor visitor)
+    {
+        foreach (var player in _players.Values)
+        {
+            player.Accept(visitor);
+        }
+
+        foreach (var collection in _entityCollections)
+        {
+            VisitCollection(collection.CreateIterator(), visitor);
+        }
+    }
+
+    private static void VisitCollection(IIterator<IGameEntity> iterator, IArenaVisitor visitor)
+    {
+        for (iterator.First(); iterator.HasNext(); )
+        {
+            IArenaElement element = iterator.Next();
+            element.Accept(visitor);
+        }
     }
 
     // Iterator Pattern - atliekami interfeiso IGameEntity veiksmai
@@ -345,6 +380,7 @@ public class GameStateManagerService
         return new GameStateMemento(
             _roundId,
             RoundTimeLeftTicks,
+            IsSuddenDeath,
             _map.Clone(), // Prototype Pattern - gili zemelapio kopija
             _players.Values.Select(p => new GameStateMemento.PlayerSnapshot(
                 p.ConnectionId, p.X, p.Y, p.IsAlive,
@@ -360,6 +396,7 @@ public class GameStateManagerService
         if (!_state.IsRoundActive || saved.RoundId != _roundId) return false;
 
         RoundTimeLeftTicks = saved.RoundTimeLeftTicks;
+        IsSuddenDeath = saved.IsSuddenDeath;
         _map = saved.Map.Clone();
         MapVersion++; // klientai is naujo parsisiuncia zemelapi
 
@@ -395,16 +432,18 @@ public class GameStateManagerService
     {
         public int RoundId { get; }
         public int RoundTimeLeftTicks { get; }
+        public bool IsSuddenDeath { get; }
         public Map Map { get; }
         public List<PlayerSnapshot> Players { get; }
         public List<Bomb> Bombs { get; }
         public List<PowerUp> PowerUps { get; }
 
-        public GameStateMemento(int roundId, int roundTimeLeftTicks, Map map,
+        public GameStateMemento(int roundId, int roundTimeLeftTicks, bool isSuddenDeath, Map map,
             List<PlayerSnapshot> players, List<Bomb> bombs, List<PowerUp> powerUps)
         {
             RoundId = roundId;
             RoundTimeLeftTicks = roundTimeLeftTicks;
+            IsSuddenDeath = isSuddenDeath;
             Map = map;
             Players = players;
             Bombs = bombs;
@@ -581,10 +620,7 @@ public class GameStateManagerService
         int cellX = bomb.CellX;
         int cellY = bomb.CellY;
 
-        CreateExplosion(cellX, cellY);
-
-        // Destroy power-up at bomb center
-        _powerUps.RemoveAt(cellX, cellY);
+        ApplyBlastToCell(cellX, cellY);
 
         int[][] dirs = new[] { new[] { 0, -1 }, new[] { 0, 1 }, new[] { -1, 0 }, new[] { 1, 0 } };
         foreach (var dir in dirs)
@@ -598,21 +634,7 @@ public class GameStateManagerService
 
                 if (_map.Tiles[ny][nx] == TileType.Indestructible) break;
 
-                CreateExplosion(nx, ny);
-
-                // Destroy power-up in blast path
-                _powerUps.RemoveAt(nx, ny);
-
-                // Chain reaction: detonate other bombs in blast
-                var bombIterator = _bombs.CreateIterator();
-                for (bombIterator.First(); bombIterator.HasNext(); )
-                {
-                    var chainBomb = bombIterator.Next();
-                    if (chainBomb.CellX == nx && chainBomb.CellY == ny && chainBomb.RemainingTicks > 0)
-                    {
-                        chainBomb.RemainingTicks = 0; // Will explode next tick
-                    }
-                }
+                ApplyBlastToCell(nx, ny);
 
                 if (_map.Tiles[ny][nx] == TileType.Destructible)
                 {
@@ -622,6 +644,28 @@ public class GameStateManagerService
                     break;
                 }
             }
+        }
+    }
+
+    // Visitor Pattern - pritaikome sprogimo bangos lankytoja langeliui (cellX, cellY)
+    private void ApplyBlastToCell(int cellX, int cellY)
+    {
+        var blastVisitor = new BlastImpactVisitor(cellX, cellY, _powerUps);
+        ApplyArenaVisitor(blastVisitor);
+
+        if (!blastVisitor.HasActiveExplosionOnCell)
+        {
+            CreateExplosion(cellX, cellY);
+        }
+
+        NotifyKilledPlayers(blastVisitor.KilledPlayers);
+    }
+
+    private void NotifyKilledPlayers(IReadOnlyList<Player> killedPlayers)
+    {
+        foreach (var player in killedPlayers)
+        {
+            _events.Notify(new PlayerDiedEvent(player)); // Observer Pattern
         }
     }
 
@@ -648,32 +692,13 @@ public class GameStateManagerService
         {
             var exp = iterator.Next();
 
-            // Check if players are touching this explosion
-            double left = exp.X - 0.5;
-            double right = exp.X + 0.5;
-            double top = exp.Y - 0.5;
-            double bottom = exp.Y + 0.5;
-
+            // Visitor Pattern - patikriname ar zaidejai neuzlipo ant besitesiancios liepsnos
+            var flameVisitor = new BlastImpactVisitor(exp.CellX, exp.CellY, _powerUps);
             foreach (var player in _players.Values)
             {
-                if (player.IsAlive)
-                {
-                    double pLeft = player.X - 0.35;
-                    double pRight = player.X + 0.35;
-                    double pTop = player.Y - 0.35;
-                    double pBottom = player.Y + 0.35;
-
-                    if (pLeft < right && pRight > left && pTop < bottom && pBottom > top)
-                    {
-                        // Invulnerable players survive
-                        if (player.InvulnerabilityTicks <= 0)
-                        {
-                            player.IsAlive = false;
-                            _events.Notify(new PlayerDiedEvent(player)); // Observer Pattern
-                        }
-                    }
-                }
+                player.Accept(flameVisitor);
             }
+            NotifyKilledPlayers(flameVisitor.KilledPlayers);
 
             if (exp.RemainingTicks <= 0)
             {

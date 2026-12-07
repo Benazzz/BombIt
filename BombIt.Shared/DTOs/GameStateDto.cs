@@ -13,6 +13,7 @@ public class GameStateDto
     public int CurrentRound { get; set; }
     public int TotalRounds { get; set; }
     public bool IsTieBreak { get; set; }
+    public bool IsSuddenDeath { get; set; }
     public string Announcement { get; set; } = string.Empty;
     public List<BombStateDto> Bombs { get; set; } = new();
     public List<ExplosionStateDto> Explosions { get; set; } = new();
