@@ -4,13 +4,18 @@ using BombIt.Server.Game.PowerUps.Strategies;
 
 namespace BombIt.Server.Game.Models;
 
-public abstract class PowerUp
+// Iterator Pattern - arenos objektas (IGameEntity)
+public abstract class PowerUp : IGameEntity
 {
     private IPowerUpStrategy _strategy;
 
     public int X { get; }
     public int Y { get; }
+    public int AgeTicks { get; private set; }
     public abstract PowerUpType Type { get; }
+
+    public int CellX => X;
+    public int CellY => Y;
 
     protected PowerUp(int x, int y, IPowerUpStrategy strategy)
     {
@@ -19,6 +24,10 @@ public abstract class PowerUp
         Y = y;
         _strategy = strategy;
     }
+
+    public void Tick() => AgeTicks++;
+
+    public void WriteToSnapshot(GameStateDto snapshot) => snapshot.PowerUps.Add(ToDto());
 
     public void Apply(Player player)
     {

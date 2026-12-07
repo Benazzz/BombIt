@@ -1,4 +1,5 @@
-﻿using BombIt.Server.Game.Models;
+﻿using BombIt.Server.Game.Iterators;
+using BombIt.Server.Game.Models;
 using BombIt.Server.Game.Services;
 using BombIt.Shared.DTOs;
 
@@ -18,7 +19,7 @@ public class GameStateSnapshotBuilder
 
     public GameStateDto Build()
     {
-        return new GameStateDto
+        var snapshot = new GameStateDto
         {
             Phase = _state.CurrentPhase,
             HostConnectionId = _state.HostConnectionId,
@@ -26,14 +27,31 @@ public class GameStateSnapshotBuilder
             RoundTimeLeftSeconds = _state.RoundTimeLeftTicks / TicksPerSecond,
             MapVersion = _state.MapVersion,
             Players = _state.GetAllPlayers().Select(BuildPlayer).ToList(),
-            Bombs = _state.GetBombs().Select(b => b.ToDto()).ToList(),
-            Explosions = _state.GetExplosions().Select(e => e.ToDto()).ToList(),
-            PowerUps = _state.GetPowerUps().Select(p => p.ToDto()).ToList(),
+            Bombs = new List<BombStateDto>(),
+            Explosions = new List<ExplosionStateDto>(),
+            PowerUps = new List<PowerUpStateDto>(),
             CurrentRound = _state.CurrentRound,
             TotalRounds = _state.TotalRounds,
             IsTieBreak = _state.IsTieBreak,
             Announcement = _state.Announcement
         };
+
+        // Iterator Pattern - vienodas iteravimas per visas 3 skirtingas duomenu strukturas
+        foreach (var collection in _state.GetEntityCollections())
+        {
+            PopulateSnapshot(collection.CreateIterator(), snapshot);
+        }
+
+        return snapshot;
+    }
+
+    private static void PopulateSnapshot(IIterator<IGameEntity> iterator, GameStateDto snapshot)
+    {
+        for (iterator.First(); iterator.HasNext(); )
+        {
+            IGameEntity entity = iterator.Next();
+            entity.WriteToSnapshot(snapshot);
+        }
     }
 
     private PlayerStateDto BuildPlayer(Player player)

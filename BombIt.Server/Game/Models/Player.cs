@@ -1,3 +1,4 @@
+using BombIt.Server.Game.Iterators;
 using BombIt.Shared.DTOs;
 using BombIt.Shared.Enums;
 
@@ -33,9 +34,18 @@ public class Player
         InvulnerabilityTicks = 0;
     }
 
-    public int ActiveBombCount(IEnumerable<Bomb> bombs)
+    // Iterator Pattern - skaiciuoja aktyvias zaidejo bombas per iteratoriu
+    public int ActiveBombCount(IAggregate<Bomb> bombs)
     {
-        return bombs.Count(b => b.OwnerId == ConnectionId);
+        ArgumentNullException.ThrowIfNull(bombs);
+        int count = 0;
+        var iterator = bombs.CreateIterator();
+        for (iterator.First(); iterator.HasNext(); )
+        {
+            if (iterator.Next().OwnerId == ConnectionId)
+                count++;
+        }
+        return count;
     }
 
     public PlayerStateDto ToDto()

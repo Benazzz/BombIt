@@ -6,10 +6,15 @@ public sealed class FreeCellHandler : BombPlacementHandler
 
     public override bool Handle(BombPlacementRequest request)
     {
-        bool cellHasBomb = request.Bombs.Any(b =>
-            (int)Math.Floor(b.X) == request.CellX &&
-            (int)Math.Floor(b.Y) == request.CellY);
+        // Iterator Pattern - tikriname ar langelyje jau yra bomba
+        var iterator = request.Bombs.CreateIterator();
+        for (iterator.First(); iterator.HasNext(); )
+        {
+            var bomb = iterator.Next();
+            if (bomb.CellX == request.CellX && bomb.CellY == request.CellY)
+                return false;
+        }
 
-        return !cellHasBomb && base.Handle(request);
+        return base.Handle(request);
     }
 }

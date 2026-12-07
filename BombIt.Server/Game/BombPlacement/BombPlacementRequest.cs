@@ -1,3 +1,4 @@
+using BombIt.Server.Game.Iterators;
 using BombIt.Server.Game.Models;
 using BombIt.Shared.Enums;
 
@@ -7,11 +8,11 @@ public sealed class BombPlacementRequest
 {
     public GamePhase Phase { get; }
     public Player Player { get; }
-    public IReadOnlyCollection<Bomb> Bombs { get; }
+    public IAggregate<Bomb> Bombs { get; }
     public int CellX { get; }
     public int CellY { get; }
 
-    public BombPlacementRequest(GamePhase phase, Player player, IReadOnlyCollection<Bomb> bombs)
+    public BombPlacementRequest(GamePhase phase, Player player, IAggregate<Bomb> bombs)
     {
         ArgumentNullException.ThrowIfNull(player);
         ArgumentNullException.ThrowIfNull(bombs);

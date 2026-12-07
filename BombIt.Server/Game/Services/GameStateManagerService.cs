@@ -10,6 +10,7 @@ using BombIt.Server.Game.MapFactories;
 using BombIt.Server.Game.MapFactories.Products;
 using BombIt.Server.Game.Events.Logging;
 using BombIt.Server.Game.BombPlacement;
+using BombIt.Server.Game.Iterators;
 using BombIt.Server.Game.Memento;
 using BombIt.Server.Game.States;
 
@@ -30,6 +31,9 @@ public class GameStateManagerService
 
     private GameStateManagerService()
     {
+        _powerUps = new PowerUpGrid(_map.Width, _map.Height);
+        _entityCollections = new IAggregate<IGameEntity>[] { _bombs, _powerUps, _explosions };
+
         // Observer Pattern
         _events.Attach(new DetailedGameEventLog(new ConsoleLogSink())); //bridge
         _events.Attach(new HighlightsGameEventLog(new FileLogSink(Path.Combine(AppContext.BaseDirectory, "Logs", "match-history.log")))); //bridge
@@ -59,9 +63,13 @@ public class GameStateManagerService
     private IMapFactory _mapFactory = MapFactoryRegistry.Default; // Abstract Factory
     private Map _map = MapFactoryRegistry.Default.CreateMap();
     private MapTheme _theme = MapFactoryRegistry.Default.CreateTheme();
-    private readonly List<Bomb> _bombs = new();
-    private readonly List<Explosion> _explosions = new();
-    private readonly List<PowerUp> _powerUps = new();
+
+    // Iterator Pattern - 3 skirtingos duomenu strukturos arenos objektams
+    private readonly BombList _bombs = new();
+    private readonly ExplosionLinkedList _explosions = new();
+    private readonly PowerUpGrid _powerUps;
+    private readonly IReadOnlyList<IAggregate<IGameEntity>> _entityCollections;
+
     private readonly PowerUpCreator _powerUpCreator = new PowerUpFactory();
     private readonly BombPlacementHandler _bombPlacementHandler = new GamePhaseHandler(
         new AlivePlayerHandler(
@@ -146,14 +154,15 @@ public class GameStateManagerService
         CountdownTicks = CountdownDurationTicks;
         RoundTimeLeftTicks = _roundTimeSeconds * 30;
 
-        _bombs.Clear();
-        _explosions.Clear();
-        _powerUps.Clear();
-        _pendingInputs.Clear();
         _mapFactory = _fixedMapFactory ?? MapFactoryRegistry.All[_random.Next(MapFactoryRegistry.All.Count)];
         _map = _mapFactory.CreateMap();
         _theme = _mapFactory.CreateTheme();
         MapVersion++;
+
+        _bombs.Clear();
+        _explosions.Clear();
+        _powerUps.ResizeAndClear(_map.Width, _map.Height);
+        _pendingInputs.Clear();
 
         AssignSpawnPoints(participants);
         _roundPlayerIds.Clear();
@@ -189,9 +198,10 @@ public class GameStateManagerService
 
 
     public IReadOnlyCollection<Player> GetAllPlayers() => _players.Values.ToList();
-    public IReadOnlyCollection<Bomb> GetBombs() => _bombs.ToList();
-    public IReadOnlyCollection<Explosion> GetExplosions() => _explosions.ToList();
-    public IReadOnlyCollection<PowerUp> GetPowerUps() => _powerUps.ToList();
+    public IAggregate<Bomb> Bombs => _bombs;
+    public IAggregate<Explosion> Explosions => _explosions;
+    public IAggregate<PowerUp> PowerUps => _powerUps;
+    public IReadOnlyList<IAggregate<IGameEntity>> GetEntityCollections() => _entityCollections;
     public Map GetMap() => _map;
     public MapTheme GetTheme() => _theme;
     public int GetScore(string playerId) => _scoreBoard.GetScore(playerId);
@@ -258,10 +268,27 @@ public class GameStateManagerService
         ProcessInvulnerabilityTimers();
         ProcessInputsAndMovement();
         ProcessPowerUpPickup();
-        ProcessBombTimers();
-        ProcessExplosionTimers();
+
+        // Iterator Pattern - vienodas iteravimas per visas 3 skirtingas duomenu strukturas
+        foreach (var collection in _entityCollections)
+        {
+            TickEntities(collection.CreateIterator());
+        }
+
+        ProcessDetonatedBombs();
+        ProcessExplosions();
 
         CheckRoundEnd();
+    }
+
+    // Iterator Pattern - atliekami interfeiso IGameEntity veiksmai
+    private static void TickEntities(IIterator<IGameEntity> iterator)
+    {
+        for (iterator.First(); iterator.HasNext(); )
+        {
+            IGameEntity entity = iterator.Next();
+            entity.Tick();
+        }
     }
     // Interpreter Pattern - konsolės komandoms
     public bool KillPlayer(string name)
@@ -300,6 +327,21 @@ public class GameStateManagerService
     {
         if (!_state.IsRoundActive) return null;
 
+        var savedBombs = new List<Bomb>();
+        var bombIterator = _bombs.CreateIterator();
+        for (bombIterator.First(); bombIterator.HasNext(); )
+        {
+            var b = bombIterator.Next();
+            savedBombs.Add(new Bomb(b.OwnerId, b.X, b.Y, b.RemainingTicks, b.Radius));
+        }
+
+        var savedPowerUps = new List<PowerUp>();
+        var powerUpIterator = _powerUps.CreateIterator();
+        for (powerUpIterator.First(); powerUpIterator.HasNext(); )
+        {
+            savedPowerUps.Add(powerUpIterator.Next());
+        }
+
         return new GameStateMemento(
             _roundId,
             RoundTimeLeftTicks,
@@ -307,8 +349,8 @@ public class GameStateManagerService
             _players.Values.Select(p => new GameStateMemento.PlayerSnapshot(
                 p.ConnectionId, p.X, p.Y, p.IsAlive,
                 p.MaxBombs, p.BombRadius, p.SpeedMultiplier, p.InvulnerabilityTicks)).ToList(),
-            _bombs.Select(b => new Bomb(b.OwnerId, b.X, b.Y, b.RemainingTicks, b.Radius)).ToList(),
-            _powerUps.ToList());
+            savedBombs,
+            savedPowerUps);
     }
 
     // Memento Pattern - Originator: atstato raundo busena
@@ -335,9 +377,13 @@ public class GameStateManagerService
         }
 
         _bombs.Clear();
-        _bombs.AddRange(saved.Bombs.Select(b => new Bomb(b.OwnerId, b.X, b.Y, b.RemainingTicks, b.Radius)));
-        _powerUps.Clear();
-        _powerUps.AddRange(saved.PowerUps);
+        foreach (var b in saved.Bombs)
+            _bombs.Add(new Bomb(b.OwnerId, b.X, b.Y, b.RemainingTicks, b.Radius));
+
+        _powerUps.ResizeAndClear(_map.Width, _map.Height);
+        foreach (var pu in saved.PowerUps)
+            _powerUps.Place(pu);
+
         _explosions.Clear();
         _pendingInputs.Clear();
         return true;
@@ -449,9 +495,10 @@ public class GameStateManagerService
 
     private void ProcessPowerUpPickup()
     {
-        for (int i = _powerUps.Count - 1; i >= 0; i--)
+        var iterator = _powerUps.CreateIterator();
+        for (iterator.First(); iterator.HasNext(); )
         {
-            var pu = _powerUps[i];
+            var pu = iterator.Next();
             foreach (var player in _players.Values)
             {
                 if (!player.IsAlive) continue;
@@ -470,7 +517,7 @@ public class GameStateManagerService
                 if (pLeft < puRight && pRight > puLeft && pTop < puBottom && pBottom > puTop)
                 {
                     pu.Apply(player);
-                    _powerUps.RemoveAt(i);
+                    _powerUps.RemoveAt(pu.X, pu.Y);
                     break; // This power-up is consumed
                 }
             }
@@ -509,30 +556,35 @@ public class GameStateManagerService
         return false;
     }
 
-    private void ProcessBombTimers()
+    private void ProcessDetonatedBombs()
     {
-        for (int i = _bombs.Count - 1; i >= 0; i--)
+        var detonating = new List<Bomb>();
+        var iterator = _bombs.CreateIterator();
+        for (iterator.First(); iterator.HasNext(); )
         {
-            var bomb = _bombs[i];
-            bomb.RemainingTicks--;
-
+            var bomb = iterator.Next();
             if (bomb.RemainingTicks <= 0)
             {
-                ExplodeBomb(bomb);
-                _bombs.RemoveAt(i);
+                detonating.Add(bomb);
             }
+        }
+
+        foreach (var bomb in detonating)
+        {
+            _bombs.Remove(bomb);
+            ExplodeBomb(bomb);
         }
     }
 
     private void ExplodeBomb(Bomb bomb)
     {
-        int cellX = (int)Math.Floor(bomb.X);
-        int cellY = (int)Math.Floor(bomb.Y);
+        int cellX = bomb.CellX;
+        int cellY = bomb.CellY;
 
         CreateExplosion(cellX, cellY);
 
-        // Destroy power-ups at bomb center
-        _powerUps.RemoveAll(p => p.X == cellX && p.Y == cellY);
+        // Destroy power-up at bomb center
+        _powerUps.RemoveAt(cellX, cellY);
 
         int[][] dirs = new[] { new[] { 0, -1 }, new[] { 0, 1 }, new[] { -1, 0 }, new[] { 1, 0 } };
         foreach (var dir in dirs)
@@ -548,14 +600,18 @@ public class GameStateManagerService
 
                 CreateExplosion(nx, ny);
 
-                // Destroy power-ups in blast path
-                _powerUps.RemoveAll(p => p.X == nx && p.Y == ny);
+                // Destroy power-up in blast path
+                _powerUps.RemoveAt(nx, ny);
 
                 // Chain reaction: detonate other bombs in blast
-                var chainBomb = _bombs.FirstOrDefault(b => (int)Math.Floor(b.X) == nx && (int)Math.Floor(b.Y) == ny);
-                if (chainBomb != null && chainBomb.RemainingTicks > 0)
+                var bombIterator = _bombs.CreateIterator();
+                for (bombIterator.First(); bombIterator.HasNext(); )
                 {
-                    chainBomb.RemainingTicks = 0; // Will explode next tick
+                    var chainBomb = bombIterator.Next();
+                    if (chainBomb.CellX == nx && chainBomb.CellY == ny && chainBomb.RemainingTicks > 0)
+                    {
+                        chainBomb.RemainingTicks = 0; // Will explode next tick
+                    }
                 }
 
                 if (_map.Tiles[ny][nx] == TileType.Destructible)
@@ -576,21 +632,21 @@ public class GameStateManagerService
             // Equal probability for all 4 types
             var types = Enum.GetValues<PowerUpType>();
             var type = types[_random.Next(types.Length)];
-            _powerUps.Add(_powerUpCreator.CreatePowerUp(type, x, y));
+            _powerUps.Place(_powerUpCreator.CreatePowerUp(type, x, y));
         }
     }
 
     private void CreateExplosion(int cellX, int cellY)
     {
-        _explosions.Add(new Explosion(cellX + 0.5, cellY + 0.5, 20)); // ~0.65s
+        _explosions.Add(new Explosion(cellX + 0.5, cellY + 0.5, 19)); // ~0.65s
     }
 
-    private void ProcessExplosionTimers()
+    private void ProcessExplosions()
     {
-        for (int i = _explosions.Count - 1; i >= 0; i--)
+        var iterator = _explosions.CreateIterator();
+        for (iterator.First(); iterator.HasNext(); )
         {
-            var exp = _explosions[i];
-            exp.RemainingTicks--;
+            var exp = iterator.Next();
 
             // Check if players are touching this explosion
             double left = exp.X - 0.5;
@@ -621,7 +677,7 @@ public class GameStateManagerService
 
             if (exp.RemainingTicks <= 0)
             {
-                _explosions.RemoveAt(i);
+                _explosions.Remove(exp);
             }
         }
     }
