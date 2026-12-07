@@ -1,8 +1,8 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
+using BombIt.Client.Rendering.EntityRenderers;
 using BombIt.Client.Rendering.PlayerVisuals;
 using BombIt.Shared.DTOs;
 using BombIt.Shared.Enums;
@@ -15,7 +15,11 @@ public class GameRenderer
     private readonly Canvas _canvas;
     private readonly Dictionary<string, Canvas> _playerShapes = new();
     private readonly IPlayerVisual _playerVisual;
-    private readonly BitmapImage _bombImage = new(new Uri("pack://application:,,,/Assets/bomb.png"));
+
+    // Template Method Pattern - 3 konkrecios (sealed) piesimo klases
+    private readonly PowerUpEntityRenderer _powerUpRenderer = new();
+    private readonly BombEntityRenderer _bombRenderer = new();
+    private readonly ExplosionEntityRenderer _explosionRenderer = new();
 
     private readonly List<UIElement> _dynamicObjects = new();
 
@@ -84,70 +88,12 @@ public class GameRenderer
         }
         _dynamicObjects.Clear();
 
-        // 2. Draw Power-Ups
-        foreach (var pu in state.PowerUps)
-        {
-            var (color, label) = GetPowerUpVisual(pu.Type);
-            var rect = new Rectangle
-            {
-                Width = TileSize * 0.6,
-                Height = TileSize * 0.6,
-                Fill = color,
-                RadiusX = 4,
-                RadiusY = 4
-            };
-            Canvas.SetLeft(rect, pu.X * TileSize - rect.Width / 2);
-            Canvas.SetTop(rect, pu.Y * TileSize - rect.Height / 2);
-            _canvas.Children.Add(rect);
-            _dynamicObjects.Add(rect);
+        // 2-4. Template Method Pattern: nupiesiame Power-Ups, Bombs ir Explosions per bendra piesimo sablona
+        _powerUpRenderer.RenderAll(_canvas, _dynamicObjects, state.PowerUps, TileSize);
+        _bombRenderer.RenderAll(_canvas, _dynamicObjects, state.Bombs, TileSize);
+        _explosionRenderer.RenderAll(_canvas, _dynamicObjects, state.Explosions, TileSize);
 
-            var text = new TextBlock
-            {
-                Text = label,
-                Foreground = Brushes.White,
-                FontSize = 10,
-                FontWeight = FontWeights.Bold,
-                HorizontalAlignment = HorizontalAlignment.Center
-            };
-            text.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-            Canvas.SetLeft(text, pu.X * TileSize - text.DesiredSize.Width / 2);
-            Canvas.SetTop(text, pu.Y * TileSize - text.DesiredSize.Height / 2);
-            _canvas.Children.Add(text);
-            _dynamicObjects.Add(text);
-        }
-
-        // 3. Draw Bombs
-        foreach (var bomb in state.Bombs)
-        {
-            var img = new Image
-            {
-                Source = _bombImage,
-                Width = TileSize * 0.8,
-                Height = TileSize * 0.8
-            };
-            Canvas.SetLeft(img, bomb.X * TileSize - img.Width / 2);
-            Canvas.SetTop(img, bomb.Y * TileSize - img.Height / 2);
-            _canvas.Children.Add(img);
-            _dynamicObjects.Add(img);
-        }
-
-        // 4. Draw Explosions
-        foreach (var exp in state.Explosions)
-        {
-            var rect = new Rectangle
-            {
-                Width = TileSize,
-                Height = TileSize,
-                Fill = Brushes.OrangeRed,
-                Opacity = 0.8
-            };
-            Canvas.SetLeft(rect, exp.X * TileSize - rect.Width / 2);
-            Canvas.SetTop(rect, exp.Y * TileSize - rect.Height / 2);
-            _canvas.Children.Add(rect);
-            _dynamicObjects.Add(rect);
-        }
-
-        // 5. Draw Players
+        // 5. Draw Players (Decorator Pattern)
         var activeIds = new HashSet<string>();
         foreach (var player in state.Players)
         {
@@ -180,18 +126,6 @@ public class GameRenderer
             _canvas.Children.Remove(_playerShapes[id]);
             _playerShapes.Remove(id);
         }
-    }
-
-    private static (Brush color, string label) GetPowerUpVisual(PowerUpType type)
-    {
-        return type switch
-        {
-            PowerUpType.BombUp => (Brushes.Purple, "B+"),
-            PowerUpType.FireUp => (Brushes.Red, "F+"),
-            PowerUpType.SpeedUp => (Brushes.DeepSkyBlue, "S+"),
-            PowerUpType.Invulnerability => (Brushes.Gold, "INV"),
-            _ => (Brushes.Magenta, "?")
-        };
     }
 
     private static Brush GetTileColor(TileType tile)
