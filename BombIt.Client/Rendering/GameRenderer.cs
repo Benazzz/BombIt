@@ -79,6 +79,7 @@ public class GameRenderer
         return fallbackTile is { } t ? GetTileColor(t) : Brushes.Gray;
     }
 
+
     public void DrawDynamicState(GameStateDto state)
     {
         // 1. Remove previous dynamic objects
