@@ -37,7 +37,7 @@ public class GameStateManagerService
 
         // Observer Pattern
         _events.Attach(new DetailedGameEventLog(new ConsoleLogSink())); //bridge
-        _events.Attach(new HighlightsGameEventLog(new FileLogSink(Path.Combine(AppContext.BaseDirectory, "Logs", "match-history.log")))); //bridge
+        _events.Attach(new HighlightsGameEventLog(new LazyLogSinkProxy(() => new FileLogSink(Path.Combine(AppContext.BaseDirectory, "Logs", "match-history.log")))));
         //_events.Attach(new GameEventLogger());
         _events.Attach(new DeadPlayerCleanup());
         _events.Attach(_scoreBoard);
