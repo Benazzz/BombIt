@@ -9,6 +9,7 @@ using BombIt.Client.Commands;
 using BombIt.Client.Settings;
 using BombIt.Client.Dialogs;
 using System.Windows.Controls;
+using BombIt.Client.Mediators;
 
 
 namespace BombIt.Client;
@@ -21,9 +22,12 @@ public partial class MainWindow : Window
     private string _myConnectionId = string.Empty;
 
     // Command Pattern
-    private readonly MatchSettings _matchSettings = new();
-    private readonly SettingsCommandInvoker _settingsInvoker = new();
-    private MapThemeDto? _customTheme;
+   // private readonly MatchSettings _matchSettings = new();
+    //private readonly SettingsCommandInvoker _settingsInvoker = new();
+    //private MapThemeDto? _customTheme;
+
+    // Mediator Pattern
+    private readonly ILobbyMediator _lobby;
 
     public MainWindow()
     {
@@ -32,9 +36,26 @@ public partial class MainWindow : Window
         _signalRClient.Connected += OnConnected;
         _signalRClient.GameStateReceived += OnGameStateReceived;
         _renderer = new GameRenderer(MapCanvas);
-        MapChoiceCombo.ItemsSource = new[] { "Random", "Classic", "Desert", "Custom" };
-        MapChoiceCombo.SelectedIndex = 0;
-        RefreshSettingsUi();
+        //MapChoiceCombo.ItemsSource = new[] { "Random", "Classic", "Desert", "Custom" };
+        //MapChoiceCombo.SelectedIndex = 0;
+        //RefreshSettingsUi();
+        
+        // Mediator Pattern
+        _lobby = new LobbyMediator(this, _signalRClient)
+        {
+            RoundsMinusButton = RoundsMinusButton,
+            RoundsPlusButton = RoundsPlusButton,
+            TimeMinusButton = TimeMinusButton,
+            TimePlusButton = TimePlusButton,
+            UndoSettingsButton = UndoSettingsButton,
+            ResetSettingsButton = ResetSettingsButton,
+            EditCustomColorsButton = EditCustomColorsButton,
+            RoundsValueText = RoundsValueText,
+            TimeValueText = TimeValueText,
+            LastActionText = LastActionText,
+            MapChoiceCombo = MapChoiceCombo
+        };
+        _lobby.Initialize();
     }
 
     private async void ConnectButton_Click(object sender, RoutedEventArgs e)
@@ -57,7 +78,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private async void StartGameButton_Click(object sender, RoutedEventArgs e)
+    /*private async void StartGameButton_Click(object sender, RoutedEventArgs e)
     {
         var mapChoice = MapChoiceCombo.SelectedItem as string ?? "Random";
         if (mapChoice == "Custom" && _customTheme != null)
@@ -110,7 +131,7 @@ public partial class MainWindow : Window
 
         LastActionText.Text = _settingsInvoker.LastDescription is { } last ? $"Last: {last}" : string.Empty;
     }
-
+*/
     private async void OnConnected(string connectionId)
     {
         _myConnectionId = connectionId;
@@ -219,7 +240,7 @@ public partial class MainWindow : Window
         });
     }
 
-    private void MapChoiceCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    /*private void MapChoiceCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         bool isCustom = MapChoiceCombo.SelectedItem as string == "Custom";
         EditCustomColorsButton.Visibility = isCustom ? Visibility.Visible : Visibility.Collapsed;
@@ -235,7 +256,7 @@ public partial class MainWindow : Window
             _customTheme = dialog.Result;
         else if (_customTheme == null)
             MapChoiceCombo.SelectedIndex = 0; // atšaukė pirmą kartą -> atgal į Random
-    }
+    }*/
 
     private void UpdateMatchInfo(GameStateDto state)
     {
@@ -259,13 +280,15 @@ public partial class MainWindow : Window
 
     private async void Window_KeyDown(object sender, KeyEventArgs e)
     {
-        // Command Pattern
+        // Command Pattern (per Mediator)
         if (e.Key == Key.Z && Keyboard.Modifiers == ModifierKeys.Control
-            && HostSettingsPanel.Visibility == Visibility.Visible && _settingsInvoker.CanUndo)
+            && HostSettingsPanel.Visibility == Visibility.Visible && _lobby.CanUndo)
         {
-            UndoSettings_Click(sender, e);
+            await _lobby.NotifyAsync(LobbyAction.Undo);
             return;
         }
+
+
 
         if (e.Key == Key.Enter)
         {
@@ -296,4 +319,38 @@ public partial class MainWindow : Window
         _currentDirection = Direction.None;
         await _signalRClient.SendInputAsync(new PlayerInputCommand { Direction = Direction.None, PlaceBomb = false });
     }
+
+        // Mediator Pattern 
+    private async void StartGameButton_Click(object sender, RoutedEventArgs e) =>
+        await _lobby.NotifyAsync(LobbyAction.StartGame);
+
+    private async void RoundsMinus_Click(object sender, RoutedEventArgs e) =>
+        await _lobby.NotifyAsync(LobbyAction.RoundsDecrease);
+
+    private async void RoundsPlus_Click(object sender, RoutedEventArgs e) =>
+        await _lobby.NotifyAsync(LobbyAction.RoundsIncrease);
+
+    private async void TimeMinus_Click(object sender, RoutedEventArgs e) =>
+        await _lobby.NotifyAsync(LobbyAction.TimeDecrease);
+
+    private async void TimePlus_Click(object sender, RoutedEventArgs e) =>
+        await _lobby.NotifyAsync(LobbyAction.TimeIncrease);
+
+    private async void ResetSettings_Click(object sender, RoutedEventArgs e) =>
+        await _lobby.NotifyAsync(LobbyAction.ResetDefaults);
+
+    private async void UndoSettings_Click(object sender, RoutedEventArgs e) =>
+        await _lobby.NotifyAsync(LobbyAction.Undo);
+
+
+    private async void MapChoiceCombo_SelectionChanged(object sender, SelectionChangedEventArgs e) =>
+        await _lobby.NotifyAsync(LobbyAction.MapChoiceChanged);
+
+    private async void EditCustomColors_Click(object sender, RoutedEventArgs e) =>
+        await _lobby.NotifyAsync(LobbyAction.EditCustomColors);
+
+
+
+
+
 }
