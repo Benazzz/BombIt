@@ -16,10 +16,10 @@ public class GameRenderer
     private readonly Dictionary<string, Canvas> _playerShapes = new();
     private readonly IPlayerVisual _playerVisual;
 
-    // Template Method Pattern - 3 konkrecios (sealed) piesimo klases
-    private readonly PowerUpEntityRenderer _powerUpRenderer = new();
-    private readonly BombEntityRenderer _bombRenderer = new();
-    private readonly ExplosionEntityRenderer _explosionRenderer = new();
+    // Template Method Pattern - klientas dirba per abstrakcia EntityRenderer<TDto> klase
+    private readonly EntityRenderer<PowerUpStateDto> _powerUpRenderer = new PowerUpEntityRenderer();
+    private readonly EntityRenderer<BombStateDto> _bombRenderer = new BombEntityRenderer();
+    private readonly EntityRenderer<ExplosionStateDto> _explosionRenderer = new ExplosionEntityRenderer();
 
     private readonly List<UIElement> _dynamicObjects = new();
 

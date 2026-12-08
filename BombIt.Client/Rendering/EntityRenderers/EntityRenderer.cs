@@ -3,8 +3,8 @@ using System.Windows.Controls;
 
 namespace BombIt.Client.Rendering.EntityRenderers;
 
-// Template Method Pattern - AbstractClass: apibrezia bendra WPF objekto piesimo algoritma
-public abstract class EntityRenderer<TDto>
+// Template Method Pattern - AbstractClass: uzrakina sablonini metoda su 'sealed override'
+public abstract class EntityRenderer<TDto> : RendererBase<TDto>
 {
     public void RenderAll(Canvas canvas, ICollection<UIElement> trackedObjects, IEnumerable<TDto> entities, int tileSize)
     {
@@ -18,8 +18,8 @@ public abstract class EntityRenderer<TDto>
         }
     }
 
-    // Template Method - nevirtualus (final) skeletas, nustatantis griezta zingsniu tvarka
-    public void Render(Canvas canvas, ICollection<UIElement> trackedObjects, TDto entity, int tileSize)
+    // Template Method - 'sealed override' uzdraudzia tolesni metodo perrasyma vaikinėse klasėse
+    public sealed override void Render(Canvas canvas, ICollection<UIElement> trackedObjects, TDto entity, int tileSize)
     {
         ArgumentNullException.ThrowIfNull(canvas);
         ArgumentNullException.ThrowIfNull(trackedObjects);
@@ -29,18 +29,23 @@ public abstract class EntityRenderer<TDto>
         FrameworkElement primary = CreatePrimaryVisual(entity, tileSize);
         PlaceCentered(canvas, trackedObjects, primary, x, y, tileSize);
 
-        FrameworkElement? overlay = CreateOverlayVisual(entity, tileSize);
-        if (overlay is not null)
+        // Hook metodas salyginiame sakinyje (neprivalomas algoritmo zingsnis)
+        if (HasOverlay())
         {
-            PlaceCentered(canvas, trackedObjects, overlay, x, y, tileSize);
+            FrameworkElement? overlay = CreateOverlayVisual(entity, tileSize);
+            if (overlay is not null)
+            {
+                PlaceCentered(canvas, trackedObjects, overlay, x, y, tileSize);
+            }
         }
     }
 
-    // Abstraktus zingsniai, kuriuos privalo realizuoti konkrecios (sealed) klases
+    // Abstraktus zingsniai - privalo buti perrasyti (must be overridden)
     protected abstract (double X, double Y) GetPosition(TDto entity);
     protected abstract FrameworkElement CreatePrimaryVisual(TDto entity, int tileSize);
 
-    // Hook (kabliukas) - neprivalomas papildomas sluoksnis (pvz., tekstinis uzrasas)
+    // Hook operacijos - gali buti perrasytos (may be overridden)
+    protected virtual bool HasOverlay() => false;
     protected virtual FrameworkElement? CreateOverlayVisual(TDto entity, int tileSize) => null;
 
     private static void PlaceCentered(

@@ -26,6 +26,8 @@ public sealed class PowerUpEntityRenderer : EntityRenderer<PowerUpStateDto>
         };
     }
 
+    protected override bool HasOverlay() => true;
+
     protected override FrameworkElement? CreateOverlayVisual(PowerUpStateDto entity, int tileSize)
     {
         var (_, label) = GetPowerUpVisual(entity.Type);
